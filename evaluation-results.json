@@ -1,0 +1,44 @@
+[
+  {
+    "topic": "Latest advances in agentic AI and multi-agent systems in 2026",
+    "success": true,
+    "score": 8,
+    "feedback": "Good depth and coverage of agentic AI and multi-agent systems, but the report could benefit from more recent and diverse sources to increase its accuracy and up-to-date information. Additionally, some actionable insights are missing in the recommendations section.",
+    "tokensUsed": 7410,
+    "errors": []
+  },
+  {
+    "topic": "Impact of AI coding agents on software engineering",
+    "success": true,
+    "score": 8,
+    "feedback": "Good depth and coverage of the topic, but could benefit from more up-to-date information (2026) and references to recent regulations or studies on AI coding agents. The structure and clarity are good, and the sources provided are relevant. However, some actionable insights could be further developed.",
+    "tokensUsed": 4879,
+    "errors": []
+  },
+  {
+    "topic": "Global AI regulation landscape in 2026",
+    "success": true,
+    "score": 8,
+    "feedback": "Good depth but missing recent regulations. The report provides a good overview of the global AI regulation landscape in 2026, highlighting key challenges and recommendations. However, it would benefit from more up-to-date information on specific regulations and laws enacted in 2026, rather than relying on general trends and principles.",
+    "tokensUsed": 6078,
+    "errors": []
+  },
+  {
+    "topic": "Market analysis of AI agent platforms 2026",
+    "success": false,
+    "score": 8,
+    "feedback": "Good depth but missing recent regulations, and some of the sources seem to be outdated or not directly relevant to the topic. The report could benefit from more actionable insights and a clearer structure.",
+    "tokensUsed": 4771,
+    "errors": [
+      "Failed to scrape https://www.claysys.com/blog/top-use-cases-of-ai-agents-transforming-business-in-2026"
+    ]
+  },
+  {
+    "topic": "Ethical risks of autonomous AI agents",
+    "success": true,
+    "score": 8,
+    "feedback": "Good depth but missing recent regulations. The report provides a good overview of the ethical risks associated with autonomous AI agents, but it would benefit from more in-depth analysis and consideration of recent regulatory developments.",
+    "tokensUsed": 4709,
+    "errors": []
+  }
+]
