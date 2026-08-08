@@ -1,6 +1,6 @@
 import { runWorkflow } from "./workflow";
 import { textLLM } from "./llm";
-import { resetLogs, getUsageSummary } from "./logger";
+import { getUsageSummary } from "./logger";
 import fs from "fs/promises";
 import path from "path";
 
@@ -61,17 +61,29 @@ export async function runEvalution() {
   const results: EvalutionResult[] = [];
   for (const topic of TEST_TOPICS) {
     console.log(`\n=== Evaluating: ${topic} ===`);
-    resetLogs();
 
     try {
       const state = await runWorkflow(topic);
-      const report = state.finalReport || "";
-      const { score, feedback } = await judgeReport(topic, report);
       const usage = getUsageSummary();
+
+      if (state.step === "failed" || !state.finalReport) {
+        results.push({
+          topic,
+          success: false,
+          score: 0,
+          feedback: "Run failed to produce a final report",
+          tokensUsed: usage.totalTokens || 0,
+          errors: state.errors,
+        });
+        console.log("Score: 0/10 (run failed)");
+        continue;
+      }
+
+      const { score, feedback } = await judgeReport(topic, state.finalReport);
 
       results.push({
         topic,
-        success: state.errors.length === 0,
+        success: state.errors.length === 0 && state.degradations.length === 0,
         score,
         feedback,
         tokensUsed: usage.totalTokens || 0,

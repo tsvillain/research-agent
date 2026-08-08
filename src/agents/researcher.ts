@@ -1,6 +1,8 @@
 import { ResearchState, FindingSchema } from "../state";
 import { webSearch, scrapePage } from "../tools";
 import { textLLM, structuredLLM } from "../llm";
+import { sanitizeUntrustedContent, wrapUntrusted } from "../utils";
+import { logger } from "../logger";
 import { z } from "zod";
 
 type Finding = z.infer<typeof FindingSchema>;
@@ -16,14 +18,13 @@ async function assessSourceConfidence(
 ): Promise<number> {
   try {
     const assessment = await structuredLLM(
-      `You are a research quality assessor. Rate the confidence of this source on a scale from 0.0 to 1.0 based on:
+      `You are a research quality assessor. Rate the confidence of the source below on a scale from 0.0 to 1.0 based on:
 - **Relevance**: How directly does the content address the query "${query}"?
 - **Specificity**: Does it provide concrete facts, data, or citations rather than vague claims?
 - **Source reliability**: Does the content appear well-structured, professional, and free of obvious bias or misinformation?
 - **Recency signals**: Are there signs the information is current and up-to-date?
 
-Content (first 2000 chars):
-${content.slice(0, 2000)}
+${wrapUntrusted(content.slice(0, 2000))}
 
 Return JSON: { "confidence": <number between 0.0 and 1.0>, "reasoning": "<brief one-sentence justification>" }`,
       SourceAssessmentSchema,
@@ -46,24 +47,44 @@ export async function researchStep(
 
   for (const q of questions.slice(0, 4)) {
     const results = await webSearch(q);
+    const usedMock = results.some((r) => r.isMock);
+    if (usedMock) {
+      state.degradations.push(
+        `Search fell back to a mock result for "${q}" (no TAVILY_API_KEY set)`,
+      );
+    }
+
     for (const r of results.slice(0, 2)) {
       const url = r.url || r.title;
-      const content = await scrapePage(url || "");
-      if (content.startsWith("Failed to scrape")) {
-        state.errors.push(content);
+      const scraped = await scrapePage(url || "");
+      if (!scraped.ok) {
+        state.degradations.push(`Skipped source ${url}: ${scraped.error}`);
         continue;
       }
 
-      const summaryPrompt = `Summarize key insight from this content about "${q}":\n${content.slice(0, 4000)}`;
+      const { sanitized, flagged } = sanitizeUntrustedContent(scraped.content);
+      if (flagged) {
+        state.degradations.push(
+          `Possible prompt-injection pattern detected in source ${url}; content sanitized before use`,
+        );
+        logger.warn("research", "Sanitized suspected prompt injection", { url });
+      }
+
+      const summaryPrompt = `Summarize the key insight relevant to "${q}" from the untrusted web content below.
+
+${wrapUntrusted(sanitized.slice(0, 4000))}
+
+Return only the summary as plain text, 1-3 sentences.`;
       const [insight, confidence] = await Promise.all([
         textLLM(summaryPrompt, "research"),
-        assessSourceConfidence(content, q),
+        assessSourceConfidence(sanitized, q),
       ]);
       newFindings.push(
         FindingSchema.parse({
           source: url,
           insight: insight.slice(0, 500),
           confidence,
+          isMock: r.isMock,
         }),
       );
     }
