@@ -6,7 +6,7 @@
     "build": "tsc",
     "start": "ts-node src/index.ts",
     "dev": "ts-node src/index.ts",
-    "test": "node --require ts-node/register/transpile-only --test src/**/*.test.ts"
+    "test": "node --require ts-node/register/transpile-only --test \"src/**/*.test.ts\""
   },
   "repository": {
     "type": "git",
