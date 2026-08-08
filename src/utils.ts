@@ -18,15 +18,6 @@ export function computeBackoffMs(attempt: number, baseMs: number): number {
 
 export type ErrorClass = "retryable" | "fatal";
 
-const RETRYABLE_CODES = new Set([
-  "ECONNRESET",
-  "ETIMEDOUT",
-  "ECONNREFUSED",
-  "ECONNABORTED",
-  "ENOTFOUND",
-  "EAI_AGAIN",
-]);
-
 /**
  * Best-effort classification: HTTP 4xx (other than 429) is treated as fatal
  * since retrying a malformed request wastes attempts. Everything else
@@ -40,8 +31,6 @@ export function classifyError(error: unknown): ErrorClass {
     if (status === 429 || status >= 500) return "retryable";
     if (status >= 400) return "fatal";
   }
-  const code: string | undefined = err?.code;
-  if (code && RETRYABLE_CODES.has(code)) return "retryable";
   return "retryable";
 }
 

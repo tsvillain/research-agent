@@ -79,11 +79,18 @@ function isPrivateIp(ip: string): boolean {
  * Basic SSRF guard: only http(s) URLs pointing at a public IP may be
  * scraped. Resolves the hostname so a public DNS name that points at a
  * private IP (DNS rebinding, internal service registered under a public
- * name) is still blocked, not just literal IP addresses.
+ * name) is still blocked, not just literal IP addresses. When resolution
+ * happens here, the resolved address is returned as `pinnedAddress` so the
+ * caller can force the actual HTTP connection to use that exact address
+ * instead of letting the HTTP client re-resolve the hostname independently
+ * (which would reopen the DNS-rebinding gap this check exists to close).
  */
 export async function isUrlSafeToFetch(
   rawUrl: string,
-): Promise<{ safe: true } | { safe: false; reason: string }> {
+): Promise<
+  | { safe: true; pinnedAddress?: string }
+  | { safe: false; reason: string }
+> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -120,11 +127,44 @@ export async function isUrlSafeToFetch(
         reason: `blocked host resolves to private IP: ${hostname} -> ${address}`,
       };
     }
+    return { safe: true, pinnedAddress: address };
   } catch {
     return { safe: false, reason: `DNS lookup failed for ${hostname}` };
   }
+}
 
-  return { safe: true };
+/**
+ * Builds a custom `lookup` for axios that pins the given hostname to the
+ * already-validated address instead of letting Node re-resolve it at
+ * connect time. Any other hostname (e.g. a redirect target, which was never
+ * itself validated) is refused rather than silently resolved, so a redirect
+ * can't smuggle an unvalidated destination through the pinned connection.
+ */
+function pinnedLookup(
+  pinnedHostname: string,
+  address: string,
+): (
+  hostname: string,
+  options: object,
+  callback: (err: NodeJS.ErrnoException | null, address: any, family?: 4 | 6) => void,
+) => void {
+  const family = net.isIP(address) as 4 | 6;
+  return (hostname, options, callback) => {
+    if (hostname.toLowerCase() !== pinnedHostname.toLowerCase()) {
+      callback(
+        Object.assign(new Error(`refusing to resolve unexpected host: ${hostname}`), {
+          code: "EUNEXPECTEDHOST",
+        }),
+        null,
+      );
+      return;
+    }
+    if ((options as { all?: boolean })?.all) {
+      callback(null, [{ address, family }]);
+    } else {
+      callback(null, address, family);
+    }
+  };
 }
 
 export async function scrapePage(url: string): Promise<ScrapeResult> {
@@ -138,6 +178,9 @@ export async function scrapePage(url: string): Promise<ScrapeResult> {
     const { data } = await axios.get(url, {
       timeout: 10000,
       headers: { "User-Agent": "Mozilla/5.0 (compatible; ResearchBot/1.0)" },
+      lookup: safety.pinnedAddress
+        ? pinnedLookup(new URL(url).hostname, safety.pinnedAddress)
+        : undefined,
     });
     const $ = cheerio.load(data);
     $("script, style, nav, footer").remove();
