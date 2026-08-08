@@ -38,3 +38,13 @@ test("isUrlSafeToFetch: allows a public IP literal", async () => {
   const result = await isUrlSafeToFetch("http://8.8.8.8/");
   assert.equal(result.safe, true);
 });
+
+test("isUrlSafeToFetch: allows a public IPv6 literal", async () => {
+  const result = await isUrlSafeToFetch("http://[2606:4700:4700::1111]/");
+  assert.equal(result.safe, true);
+});
+
+test("isUrlSafeToFetch: rejects IPv4-mapped IPv6 loopback and link-local literals", async () => {
+  assert.equal((await isUrlSafeToFetch("http://[::ffff:127.0.0.1]/")).safe, false);
+  assert.equal((await isUrlSafeToFetch("http://[::ffff:169.254.169.254]/")).safe, false);
+});

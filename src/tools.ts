@@ -56,6 +56,17 @@ function isPrivateIp(ip: string): boolean {
   }
   if (type === 6) {
     const lower = ip.toLowerCase();
+    const mappedDotted = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mappedDotted && net.isIP(mappedDotted[1]) === 4) {
+      return isPrivateIp(mappedDotted[1]);
+    }
+    const mappedHex = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      const lo = parseInt(mappedHex[2], 16);
+      const v4 = `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
+      return isPrivateIp(v4);
+    }
     if (lower === "::1" || lower === "::") return true;
     if (lower.startsWith("fc") || lower.startsWith("fd")) return true; // unique local
     if (lower.startsWith("fe80")) return true; // link-local
