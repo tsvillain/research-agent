@@ -44,12 +44,13 @@ export async function researchStep(
     : [state.topic];
 
   const newFindings: Finding[] = [];
+  const newDegradations: string[] = [];
 
   for (const q of questions.slice(0, 4)) {
     const results = await webSearch(q);
     const usedMock = results.some((r) => r.isMock);
     if (usedMock) {
-      state.degradations.push(
+      newDegradations.push(
         `Search fell back to a mock result for "${q}" (no TAVILY_API_KEY set)`,
       );
     }
@@ -58,13 +59,13 @@ export async function researchStep(
       const url = r.url || r.title;
       const scraped = await scrapePage(url || "");
       if (!scraped.ok) {
-        state.degradations.push(`Skipped source ${url}: ${scraped.error}`);
+        newDegradations.push(`Skipped source ${url}: ${scraped.error}`);
         continue;
       }
 
       const { sanitized, flagged } = sanitizeUntrustedContent(scraped.content);
       if (flagged) {
-        state.degradations.push(
+        newDegradations.push(
           `Possible prompt-injection pattern detected in source ${url}; content sanitized before use`,
         );
         logger.warn("research", "Sanitized suspected prompt injection", { url });
@@ -91,6 +92,7 @@ Return only the summary as plain text, 1-3 sentences.`;
   }
 
   state.findings.push(...newFindings);
+  state.degradations.push(...newDegradations);
   state.step = "write";
   return state;
 }

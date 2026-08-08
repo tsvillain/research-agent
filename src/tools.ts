@@ -89,9 +89,14 @@ export async function isUrlSafeToFetch(
     return { safe: false, reason: "blocked host: localhost" };
   }
 
-  if (net.isIP(hostname)) {
-    if (isPrivateIp(hostname)) {
-      return { safe: false, reason: `blocked private IP: ${hostname}` };
+  const literalAddress =
+    hostname.startsWith("[") && hostname.endsWith("]")
+      ? hostname.slice(1, -1)
+      : hostname;
+
+  if (net.isIP(literalAddress)) {
+    if (isPrivateIp(literalAddress)) {
+      return { safe: false, reason: `blocked private IP: ${literalAddress}` };
     }
     return { safe: true };
   }
