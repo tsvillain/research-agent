@@ -69,6 +69,8 @@ plan  →  research  →  write  →  review  →  done
                          └──────────┘  (revision loop)
 ```
 
+Any step can instead end the run in `failed`: a fatal error (e.g. HTTP 4xx) fails immediately, and a retryable error fails after `MAX_STEP_ATTEMPTS` (2) consecutive attempts with jittered backoff in between. `done` and `failed` are the only terminal values — see [Max step guard](#-design-decisions) for what happens when the step budget runs out without either.
+
 ---
 
 ## 🚀 Getting Started
