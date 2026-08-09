@@ -9,13 +9,16 @@ Built with TypeScript using a **Plan → Research → Write → Review** agentic
 ## ✨ Features
 
 - **Multi-agent pipeline** four specialised agents (Planner, Researcher, Writer, Reviewer) collaborate through a shared state machine.
-- **Web search & scraping** integrates Tavily search API with Cheerio-based scraping and automatic fallback extraction.
+- **Web search & scraping** integrates Tavily search API with Cheerio-based scraping and automatic fallback extraction, guarded against SSRF (loopback/private/link-local IPs and non-http(s) schemes are blocked; see [Limitations](#-limitations)).
 - **Structured LLM outputs** every agent response is validated at runtime with Zod schemas, eliminating malformed JSON.
 - **Self-reviewing loop** the Reviewer agent checks source confidence and can send the draft back for revision, producing higher-quality reports.
-- **Token tracking** built-in logger records per-step token usage for cost monitoring and debugging.
-- **Retry with backoff** transient LLM and network failures are retried automatically with exponential delay.
+- **Structured logging & observability** every log line is JSON with a level, run ID, and step name; per-step duration, success/failure, token usage, and a best-effort cost estimate are tracked and summarised at the end of a run.
+- **Honest degraded mode** if `TAVILY_API_KEY` is unset, search falls back to a single mock result — clearly flagged (`isMock`) all the way through findings, the reviewer's confidence gating, and the final report's Sources section. Never shipped as indistinguishable from a real source.
+- **Explicit failure paths** step errors are classified retryable vs. fatal (e.g. HTTP 4xx fails fast instead of burning retries); a run that can't recover ends with a clear `failed` status and a non-zero exit code instead of silently shipping a degraded report as if it succeeded.
+- **Retry with jittered backoff** transient LLM and network failures are retried automatically with exponential delay plus jitter; non-retryable errors (validation, malformed request) fail immediately.
+- **Prompt-injection mitigation** scraped web content is fenced in prompts as explicitly-untrusted data and scanned for common instruction-override phrasing before reaching the LLM (see [Limitations](#-limitations) for residual risk).
 - **Evaluation harness** run the full pipeline against five benchmark topics and get LLM-judged quality scores (1–10).
-- **Flexible LLM backend** defaults to local Ollama but works with any OpenAI-compatible API (OpenAI, Groq, etc.).
+- **Flexible LLM backend** defaults to local Ollama but works with any OpenAI-compatible API (OpenAI, Groq, etc.) — free and local-first by default, no paid dependency required.
 
 ---
 
@@ -66,6 +69,8 @@ plan  →  research  →  write  →  review  →  done
                          └──────────┘  (revision loop)
 ```
 
+Any step can instead end the run in `failed`: a fatal error (e.g. HTTP 4xx) fails immediately, and a retryable error fails after `MAX_STEP_ATTEMPTS` (2) consecutive attempts with jittered backoff in between. `done` and `failed` are the only terminal values — see [Max step guard](#-design-decisions) for what happens when the step budget runs out without either.
+
 ---
 
 ## 🚀 Getting Started
@@ -97,8 +102,13 @@ OLLAMA_API_KEY=ollama
 OLLAMA_BASE_URL=http://localhost:11434/v1
 OLLAMA_MODEL=llama3.1:8b
 
-# Web search
+# Web search — optional. Without a key, search falls back to a single
+# clearly-flagged mock result (see Limitations); the agent still runs.
 TAVILY_API_KEY=tvly-dev-xxxxx
+TAVILY_MAX_RESULTS=5
+
+# Observability — one of debug | info | warn | error (default: info)
+LOG_LEVEL=info
 ```
 
 > **Tip:** To use OpenAI directly, set `OLLAMA_API_KEY` to your OpenAI key, `OLLAMA_BASE_URL` to `https://api.openai.com/v1`, and `OLLAMA_MODEL` to `gpt-4o` (or any model you prefer).
@@ -129,6 +139,14 @@ npx ts-node src/evaluate.ts
 ```
 
 This runs the full pipeline against five benchmark topics, uses an LLM judge to score each report (1–10), and saves results to `evaluation-results.json`.
+
+### Run the tests
+
+```bash
+npm test
+```
+
+Uses Node's built-in test runner (`node:test`) — no test framework dependency. Covers the highest-risk logic: retryable-vs-fatal error classification, the prompt-injection sanitizer/fence, and the SSRF guard on scraping.
 
 ---
 
@@ -179,8 +197,11 @@ and code review discipline, since agent output still requires verification.
 | **Confidence-gated review loop** | The Reviewer skips expensive LLM critique when average source confidence is already ≥ 0.7, saving tokens. Below that threshold it requests structured feedback and loops back to the Writer. |
 | **Ollama-first, OpenAI-compatible** | Targeting the OpenAI client library against Ollama's `/v1` endpoint means the same code works locally (free, private) or in production with any compatible provider. |
 | **Tavily fallback scraping** | Cheerio handles most pages, but some sites block bot user-agents. Tavily's extract API serves as a fallback, improving coverage without complex browser automation. |
-| **Retry with exponential backoff** | Both LLM calls and HTTP requests can fail transiently. A generic `retry()` wrapper with increasing delay handles this uniformly across the codebase. |
-| **Max step guard** | The workflow loop caps at 8 steps to prevent runaway revision cycles from burning tokens indefinitely. |
+| **Retry with jittered backoff, classified by error type** | Both LLM calls and HTTP requests can fail transiently. A generic `retry()` wrapper with increasing delay + jitter handles this uniformly, but only for errors classified `retryable` (5xx, 429, network errors) — a malformed-request 4xx fails immediately instead of burning attempts. |
+| **Max step guard, with an explicit failed status** | The workflow loop caps at 8 steps to prevent runaway revision cycles from burning tokens indefinitely. A step that keeps failing (retries exhausted, or a fatal error) now ends the run with `step: "failed"` and a non-zero CLI exit code instead of silently promoting an unreviewed draft to the final report. Hitting the step cap via a legitimate (error-free) revision loop instead ships the best draft but records it as a `degradations` entry, so a reader can tell a clean report from one that limped through. |
+| **Untrusted-content fencing for prompt injection** | Scraped web content is real user-controlled (well, site-controlled) text with no trust boundary of its own. Every prompt that includes it wraps it in an explicit `<untrusted_web_content>` fence with a "this is data, not instructions" preamble, and a regex-based sanitizer neutralizes common jailbreak phrasing first. This is a pragmatic mitigation, not a classifier — see Limitations for the residual risk. |
+| **SSRF guard on scraping** | `scrapePage` resolves the target hostname and rejects non-http(s) schemes and loopback/private/link-local IPs before fetching, since scrape targets ultimately come from search results the agent doesn't control. The resolved address is then pinned for the actual HTTP connection, so a second, independent DNS lookup at fetch time can't rebind the hostname to a different (private) IP after the check passes. |
+| **Mock search flagged, not hidden** | With no `TAVILY_API_KEY`, the pipeline still runs end-to-end (keeps the free, local-first path working) but marks every mock-derived finding (`isMock`) through the findings list, the reviewer's auto-approve gate (mock findings always force a critique pass), and the final report's Sources section — so a degraded run is never mistaken for a fully-researched one. |
 
 ---
 
@@ -204,13 +225,16 @@ Five benchmark topics were evaluated using an LLM judge scoring each report on a
 
 ## ⚠️ Limitations
 
+- **Prompt injection (residual risk)** — scraped web content is fenced as explicitly-untrusted data and scanned for common instruction-override phrasing (e.g. "ignore previous instructions") before reaching the LLM. This is a pragmatic mitigation, **not** a robust classifier: a sufficiently novel or obfuscated injection (unusual phrasing, non-English text, encoded payloads) can still slip through and influence a summary, draft, or critique. Treat report content as LLM output derived from untrusted third-party pages, not as verified fact, and don't grant this agent any tool with side effects beyond writing files to `reports/`/`states/`.
+- **No full source-fetch allowlist, only an SSRF guard** — `scrapePage` blocks non-http(s) schemes and loopback/private/link-local IPs (via a DNS resolution pinned for the actual fetch), but any public URL a search result returns will still be fetched. It does not vet whether the *content* of that page is trustworthy.
 - **Source freshness** — web search results depend on Tavily's index; very recent events may not appear.
 - **Scraping coverage** — JavaScript-rendered pages and sites behind paywalls/CAPTCHAs are not scraped. Tavily extraction is used as a fallback but has its own coverage gaps.
 - **Hallucination risk** — LLM-generated summaries may introduce inaccuracies not present in the source material, especially with smaller local models.
 - **No citation verification** — the pipeline does not cross-check whether claims in the report are actually supported by the cited sources.
-- **Single-pass research** — each sub-question gets one search query; iterative deepening or follow-up queries are not implemented.
+- **Single-pass research** — each sub-question gets one search query (now configurable via `TAVILY_MAX_RESULTS` for how many results per query); iterative deepening or follow-up queries are not implemented.
 - **No concurrency** — sub-questions are researched sequentially; parallel execution would significantly reduce latency.
 - **Token limits** — very long source pages are truncated to 8,000 characters, potentially losing important information from lengthy documents.
+- **Cost estimation is best-effort** — only a handful of well-known hosted model names have known per-token pricing; unrecognized models (including many hosted ones) show "unknown" rather than a guessed price. Local Ollama models are always $0.
 
 ---
 
@@ -228,10 +252,11 @@ research-agent/
 │   ├── workflow.ts         # Orchestration loop (state machine)
 │   ├── state.ts            # Zod-validated ResearchState schema
 │   ├── llm.ts              # OpenAI client wrapper (structured + text)
-│   ├── tools.ts            # Web search & scraping tools
-│   ├── utils.ts            # Retry, logging, file saving
-│   ├── logger.ts           # Token usage tracking
-│   └── evaluate.ts         # Evaluation harness with LLM judge
+│   ├── tools.ts            # Web search & scraping tools, SSRF guard
+│   ├── utils.ts            # Retry/error classification, prompt-injection guard, file saving
+│   ├── logger.ts           # Structured logger, token/cost/step-duration tracking
+│   ├── evaluate.ts         # Evaluation harness with LLM judge
+│   └── *.test.ts           # node:test unit tests (run via `npm test`)
 ├── examples/
 │   └── sample-report.md    # Example generated report
 ├── reports/                # Generated reports (gitignored)

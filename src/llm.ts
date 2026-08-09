@@ -23,22 +23,27 @@ export async function structuredLLM<T>(
   step: string,
   temperature = 0,
 ): Promise<T> {
-  return retry(async () => {
-    const completion = await openai.chat.completions.create({
-      model: MODEL,
-      messages: [{ role: "user", content: prompt }],
-      temperature,
-      response_format: { type: "json_object" },
-    });
+  return retry(
+    async () => {
+      const completion = await openai.chat.completions.create({
+        model: MODEL,
+        messages: [{ role: "user", content: prompt }],
+        temperature,
+        response_format: { type: "json_object" },
+      });
 
-    if (completion.usage) {
-      logLLMCall(completion.model, completion.usage, step);
-    }
+      if (completion.usage) {
+        logLLMCall(completion.model, completion.usage, step);
+      }
 
-    const content = completion.choices[0].message.content;
-    const parsed = JSON.parse(content || "");
-    return schema.parse(parsed);
-  });
+      const content = completion.choices[0].message.content;
+      const parsed = JSON.parse(content || "");
+      return schema.parse(parsed);
+    },
+    3,
+    1000,
+    step,
+  );
 }
 
 export async function textLLM(
@@ -46,15 +51,20 @@ export async function textLLM(
   step: string,
   temperature = 0.3,
 ): Promise<string> {
-  return retry(async () => {
-    const completion = await openai.chat.completions.create({
-      model: MODEL,
-      messages: [{ role: "user", content: prompt }],
-      temperature,
-    });
-    if (completion.usage) {
-      logLLMCall(completion.model, completion.usage, step);
-    }
-    return completion.choices[0].message.content || "";
-  });
+  return retry(
+    async () => {
+      const completion = await openai.chat.completions.create({
+        model: MODEL,
+        messages: [{ role: "user", content: prompt }],
+        temperature,
+      });
+      if (completion.usage) {
+        logLLMCall(completion.model, completion.usage, step);
+      }
+      return completion.choices[0].message.content || "";
+    },
+    3,
+    1000,
+    step,
+  );
 }

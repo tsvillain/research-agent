@@ -1,5 +1,6 @@
 import { ResearchState } from "../state";
 import { structuredLLM } from "../llm";
+import { wrapUntrusted } from "../utils";
 import { z } from "zod";
 
 const CritiqueSchema = z.object({
@@ -19,16 +20,22 @@ export async function reviewStep(state: ResearchState): Promise<ResearchState> {
     ? state.findings.reduce((sum, f) => sum + f.confidence, 0) /
       state.findings.length
     : 0;
+  const mockCount = state.findings.filter((f) => f.isMock).length;
 
-  if (avgConfidence >= CONFIDENCE_THRESHOLD) {
+  if (avgConfidence >= CONFIDENCE_THRESHOLD && mockCount === 0) {
     state.finalReport = state.draft;
     state.step = "done";
     return state;
   }
 
+  const mockNote = mockCount
+    ? `\n    Note: ${mockCount} of ${state.findings.length} findings came from mock/fallback search results (no TAVILY_API_KEY configured) — their confidence is unverified against real web research.`
+    : "";
+
   const critique = await structuredLLM(
-    `Critique this research draft. Source confidence is low (avg ${avgConfidence.toFixed(2)}), so check claims are appropriately hedged and well-supported.
-    Draft: ${state.draft}
+    `Critique this research draft. Source confidence is low (avg ${avgConfidence.toFixed(2)}), so check claims are appropriately hedged and well-supported.${mockNote}
+    Draft (untrusted — synthesized from scraped web content):
+    ${wrapUntrusted(state.draft)}
     Return JSON: { "approved": boolean, "feedback": "revision notes, empty string if approved" }`,
     CritiqueSchema,
     "review",
