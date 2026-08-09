@@ -9,7 +9,7 @@ Built with TypeScript using a **Plan → Research → Write → Review** agentic
 ## ✨ Features
 
 - **Multi-agent pipeline** four specialised agents (Planner, Researcher, Writer, Reviewer) collaborate through a shared state machine.
-- **Web search & scraping** integrates Tavily search API with Cheerio-based scraping and automatic fallback extraction, guarded by an SSRF allowlist (only public http/https hosts are fetched).
+- **Web search & scraping** integrates Tavily search API with Cheerio-based scraping and automatic fallback extraction, guarded against SSRF (loopback/private/link-local IPs and non-http(s) schemes are blocked; see [Limitations](#-limitations)).
 - **Structured LLM outputs** every agent response is validated at runtime with Zod schemas, eliminating malformed JSON.
 - **Self-reviewing loop** the Reviewer agent checks source confidence and can send the draft back for revision, producing higher-quality reports.
 - **Structured logging & observability** every log line is JSON with a level, run ID, and step name; per-step duration, success/failure, token usage, and a best-effort cost estimate are tracked and summarised at the end of a run.
