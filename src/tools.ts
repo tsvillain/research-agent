@@ -116,7 +116,7 @@ export async function isUrlSafeToFetch(
     if (isPrivateIp(literalAddress)) {
       return { safe: false, reason: `blocked private IP: ${literalAddress}` };
     }
-    return { safe: true };
+    return { safe: true, pinnedAddress: literalAddress };
   }
 
   try {
@@ -149,8 +149,11 @@ function pinnedLookup(
   callback: (err: NodeJS.ErrnoException | null, address: any, family?: 4 | 6) => void,
 ) => void {
   const family = net.isIP(address) as 4 | 6;
+  const stripBrackets = (h: string) =>
+    h.startsWith("[") && h.endsWith("]") ? h.slice(1, -1) : h;
+  const normalizedPinned = stripBrackets(pinnedHostname).toLowerCase();
   return (hostname, options, callback) => {
-    if (hostname.toLowerCase() !== pinnedHostname.toLowerCase()) {
+    if (stripBrackets(hostname).toLowerCase() !== normalizedPinned) {
       callback(
         Object.assign(new Error(`refusing to resolve unexpected host: ${hostname}`), {
           code: "EUNEXPECTEDHOST",

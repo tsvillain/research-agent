@@ -44,6 +44,16 @@ test("isUrlSafeToFetch: allows a public IPv6 literal", async () => {
   assert.equal(result.safe, true);
 });
 
+test("isUrlSafeToFetch: pins the resolved address for IP-literal targets so a redirect can't ride the connection unchecked", async () => {
+  const v4 = await isUrlSafeToFetch("http://8.8.8.8/");
+  assert.equal(v4.safe, true);
+  assert.equal((v4 as { pinnedAddress?: string }).pinnedAddress, "8.8.8.8");
+
+  const v6 = await isUrlSafeToFetch("http://[2606:4700:4700::1111]/");
+  assert.equal(v6.safe, true);
+  assert.equal((v6 as { pinnedAddress?: string }).pinnedAddress, "2606:4700:4700::1111");
+});
+
 test("isUrlSafeToFetch: rejects IPv4-mapped IPv6 loopback and link-local literals", async () => {
   assert.equal((await isUrlSafeToFetch("http://[::ffff:127.0.0.1]/")).safe, false);
   assert.equal((await isUrlSafeToFetch("http://[::ffff:169.254.169.254]/")).safe, false);
